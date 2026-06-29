@@ -1,5 +1,10 @@
 import { PrismaClient } from "@prisma/client";
-import type { AuthMembership, AuthSessionRecord, AuthUser } from "../domain/auth.types.js";
+import type {
+  AuthMembership,
+  AuthSessionRecord,
+  AuthUser,
+  SessionAuthContext
+} from "../domain/auth.types.js";
 
 export class AuthRepository {
   constructor(private readonly prisma: PrismaClient) {}
@@ -70,6 +75,8 @@ export class AuthRepository {
     tenantId: string;
     userId: string;
     membershipId: string;
+    sessionVersion: number;
+    roleCodeSnapshot: string;
     refreshTokenHash: string;
     userAgent?: string;
     ipAddress?: string;
@@ -89,10 +96,107 @@ export class AuthRepository {
     });
   }
 
+  async findSessionById(sessionId: string): Promise<AuthSessionRecord | null> {
+    return this.prisma.session.findUnique({
+      where: { id: sessionId }
+    });
+  }
+
+  async resolveSessionAuthContext(sessionId: string): Promise<SessionAuthContext | null> {
+    const session = await this.prisma.session.findUnique({
+      where: { id: sessionId },
+      include: {
+        tenant: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            status: true
+          }
+        },
+        user: {
+          select: {
+            id: true,
+            email: true,
+            displayName: true,
+            status: true
+          }
+        },
+        membership: {
+          include: {
+            tenant: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                status: true
+              }
+            },
+            role: {
+              include: {
+                permissions: {
+                  include: {
+                    permission: true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    if (!session) {
+      return null;
+    }
+
+    const membership: AuthMembership = {
+      id: session.membership.id,
+      tenantId: session.membership.tenantId,
+      role: session.membership.role.code,
+      status: session.membership.status,
+      permissions: session.membership.role.permissions.map((item) => item.permission.code),
+      tenant: session.membership.tenant
+    };
+
+    return {
+      sessionId: session.id,
+      sessionVersion: session.sessionVersion,
+      roleCodeSnapshot: session.roleCodeSnapshot,
+      tenantId: session.tenantId,
+      user: session.user,
+      membership
+    };
+  }
+
   async revokeSession(sessionId: string): Promise<void> {
     await this.prisma.session.update({
       where: { id: sessionId },
       data: { revokedAt: new Date() }
+    });
+  }
+
+  async rotateSession(input: {
+    sessionId: string;
+    refreshTokenHash: string;
+    expiresAt: Date;
+    roleCodeSnapshot: string;
+    userAgent?: string;
+    ipAddress?: string;
+  }): Promise<AuthSessionRecord> {
+    return this.prisma.session.update({
+      where: { id: input.sessionId },
+      data: {
+        refreshTokenHash: input.refreshTokenHash,
+        expiresAt: input.expiresAt,
+        roleCodeSnapshot: input.roleCodeSnapshot,
+        userAgent: input.userAgent,
+        ipAddress: input.ipAddress,
+        sessionVersion: {
+          increment: 1
+        },
+        revokedAt: null
+      }
     });
   }
 

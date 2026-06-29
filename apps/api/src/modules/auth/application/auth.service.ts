@@ -3,13 +3,15 @@ import { AppError } from "../../../core/errors/app-error.js";
 import type { RequestContextRequest } from "../../../core/http/request-context.js";
 import { tokenService } from "../../../core/security/token.service.js";
 import { AuditService } from "../../audit/application/audit.service.js";
+import { AuthContextService } from "./auth-context.service.js";
 import { AuthRepository } from "../infrastructure/auth.repository.js";
 import type { LoginInput, LogoutInput, RefreshInput } from "../transport/auth.schemas.js";
 
 export class AuthService {
   constructor(
     private readonly authRepository: AuthRepository,
-    private readonly auditService: AuditService
+    private readonly auditService: AuditService,
+    private readonly authContextService: AuthContextService
   ) {}
 
   async login(input: LoginInput, request: RequestContextRequest) {
@@ -37,9 +39,10 @@ export class AuthService {
       userId: user.id,
       tenantId: membership.tenantId,
       membershipId: membership.id,
+      sessionId: crypto.randomUUID(),
+      sessionVersion: 1,
       role: membership.role,
-      permissions: membership.permissions,
-      sessionId: crypto.randomUUID()
+      permissions: membership.permissions
     };
 
     const accessToken = tokenService.issueAccessToken(authContext);
@@ -51,6 +54,8 @@ export class AuthService {
       tenantId: membership.tenantId,
       userId: user.id,
       membershipId: membership.id,
+      sessionVersion: authContext.sessionVersion,
+      roleCodeSnapshot: membership.role,
       refreshTokenHash,
       userAgent: request.header("user-agent") ?? undefined,
       ipAddress: request.ip,
@@ -92,42 +97,39 @@ export class AuthService {
   async refresh(input: RefreshInput, request: RequestContextRequest) {
     const payload = tokenService.verifyRefreshToken(input.refreshToken);
     const refreshTokenHash = tokenService.hashRefreshToken(input.refreshToken);
-    const session = await this.authRepository.findActiveSessionByHash(refreshTokenHash);
-
-    if (!session || session.id !== payload.sessionId || session.expiresAt < new Date()) {
-      throw new AppError(401, "INVALID_REFRESH_TOKEN", "The refresh token is invalid or expired");
-    }
-
-    await this.authRepository.revokeSession(session.id);
+    const sessionContext = await this.authContextService.validateRefreshTokenPayload(
+      payload,
+      refreshTokenHash
+    );
 
     const nextContext = {
-      userId: payload.userId,
-      tenantId: payload.tenantId,
-      membershipId: payload.membershipId,
-      role: payload.role,
-      permissions: payload.permissions,
-      sessionId: crypto.randomUUID()
+      userId: sessionContext.user.id,
+      tenantId: sessionContext.membership.tenantId,
+      membershipId: sessionContext.membership.id,
+      sessionId: sessionContext.sessionId,
+      sessionVersion: sessionContext.sessionVersion + 1,
+      role: sessionContext.membership.role,
+      permissions: sessionContext.membership.permissions
     };
 
     const accessToken = tokenService.issueAccessToken(nextContext);
     const refreshToken = tokenService.issueRefreshToken(nextContext);
 
-    await this.authRepository.createSession({
-      tenantId: payload.tenantId,
-      userId: payload.userId,
-      membershipId: payload.membershipId,
+    await this.authRepository.rotateSession({
+      sessionId: sessionContext.sessionId,
       refreshTokenHash: tokenService.hashRefreshToken(refreshToken),
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      roleCodeSnapshot: sessionContext.membership.role,
       userAgent: request.header("user-agent") ?? undefined,
-      ipAddress: request.ip,
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      ipAddress: request.ip
     });
 
     await this.auditService.record({
-      tenantId: payload.tenantId,
-      actorUserId: payload.userId,
+      tenantId: sessionContext.membership.tenantId,
+      actorUserId: sessionContext.user.id,
       action: "auth.refresh",
       resourceType: "session",
-      resourceId: nextContext.sessionId,
+      resourceId: sessionContext.sessionId,
       requestId: request.requestId
     });
 
@@ -136,21 +138,18 @@ export class AuthService {
 
   async logout(input: LogoutInput, request: RequestContextRequest): Promise<void> {
     const payload = tokenService.verifyRefreshToken(input.refreshToken);
-    const session = await this.authRepository.findActiveSessionByHash(
+    const sessionContext = await this.authContextService.validateRefreshTokenPayload(
+      payload,
       tokenService.hashRefreshToken(input.refreshToken)
     );
 
-    if (!session) {
-      throw new AppError(401, "INVALID_REFRESH_TOKEN", "The refresh token is invalid or expired");
-    }
-
-    await this.authRepository.revokeSession(session.id);
+    await this.authRepository.revokeSession(sessionContext.sessionId);
     await this.auditService.record({
-      tenantId: payload.tenantId,
-      actorUserId: payload.userId,
+      tenantId: sessionContext.membership.tenantId,
+      actorUserId: sessionContext.user.id,
       action: "auth.logout",
       resourceType: "session",
-      resourceId: session.id,
+      resourceId: sessionContext.sessionId,
       requestId: request.requestId
     });
   }
@@ -164,6 +163,8 @@ export class AuthService {
       userId: request.auth.userId,
       tenantId: request.auth.tenantId,
       membershipId: request.auth.membershipId,
+      sessionId: request.auth.sessionId,
+      sessionVersion: request.auth.sessionVersion,
       role: request.auth.role,
       permissions: request.auth.permissions
     };

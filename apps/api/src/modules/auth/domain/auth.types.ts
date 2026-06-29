@@ -25,7 +25,23 @@ export interface AuthSessionRecord {
   tenantId: string;
   userId: string;
   membershipId: string;
+  sessionVersion: number;
+  roleCodeSnapshot: string;
   refreshTokenHash: string;
   expiresAt: Date;
   revokedAt: Date | null;
+}
+
+export interface SessionAuthContext {
+  sessionId: string;
+  sessionVersion: number;
+  roleCodeSnapshot: string;
+  tenantId: string;
+  user: {
+    id: string;
+    email: string;
+    displayName: string;
+    status: string;
+  };
+  membership: AuthMembership;
 }

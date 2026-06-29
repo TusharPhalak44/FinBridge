@@ -4,9 +4,10 @@ export interface AuthContext {
   userId: string;
   tenantId: string;
   membershipId: string;
+  sessionId: string;
+  sessionVersion: number;
   role: string;
   permissions: string[];
-  sessionId: string;
 }
 
 export interface RequestContextRequest extends Request {

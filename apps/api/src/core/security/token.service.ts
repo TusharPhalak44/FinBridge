@@ -35,11 +35,21 @@ class TokenService {
   }
 
   verifyAccessToken(token: string): AccessTokenPayload {
-    return jwt.verify(token, env.JWT_ACCESS_SECRET) as AccessTokenPayload;
+    const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as AccessTokenPayload;
+    if (payload.tokenType !== "access") {
+      throw new Error("Invalid token type");
+    }
+
+    return payload;
   }
 
   verifyRefreshToken(token: string): RefreshTokenPayload {
-    return jwt.verify(token, env.JWT_REFRESH_SECRET) as RefreshTokenPayload;
+    const payload = jwt.verify(token, env.JWT_REFRESH_SECRET) as RefreshTokenPayload;
+    if (payload.tokenType !== "refresh") {
+      throw new Error("Invalid token type");
+    }
+
+    return payload;
   }
 
   hashRefreshToken(token: string): string {

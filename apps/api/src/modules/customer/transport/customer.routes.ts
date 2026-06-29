@@ -1,6 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { Router } from "express";
-import { authMiddleware } from "../../../core/middleware/auth.middleware.js";
+import { createAuthMiddleware } from "../../../core/middleware/auth.middleware.js";
 import { requirePermission } from "../../../core/middleware/permission.middleware.js";
 import { AuditService } from "../../audit/application/audit.service.js";
 import { CustomerService } from "../application/customer.service.js";
@@ -13,6 +13,7 @@ export function createCustomerRoutes(prisma: PrismaClient): Router {
   const customerRepository = new CustomerRepository(prisma);
   const customerService = new CustomerService(customerRepository, auditService);
   const controller = new CustomerController(customerService);
+  const authMiddleware = createAuthMiddleware(prisma);
 
   customerRouter.use(authMiddleware);
 
