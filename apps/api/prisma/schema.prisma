@@ -1,0 +1,397 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id          String       @id @default(uuid())
+  name        String
+  slug        String       @unique
+  status      TenantStatus @default(ACTIVE)
+  memberships Membership[]
+  sessions    Session[]
+  auditEvents AuditEvent[]
+  customers   Customer[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model User {
+  id           String       @id @default(uuid())
+  email        String       @unique
+  displayName  String
+  passwordHash String
+  status       UserStatus   @default(ACTIVE)
+  lastLoginAt  DateTime?
+  memberships  Membership[]
+  sessions     Session[]
+  auditEvents  AuditEvent[] @relation("AuditEventActor")
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+}
+
+model Role {
+  id          String           @id @default(uuid())
+  code        String           @unique
+  name        String
+  memberships Membership[]
+  permissions RolePermission[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model Permission {
+  id          String           @id @default(uuid())
+  code        String           @unique
+  name        String
+  roles       RolePermission[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model Membership {
+  id        String           @id @default(uuid())
+  tenantId  String
+  userId    String
+  roleId    String
+  status    MembershipStatus @default(ACTIVE)
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  role      Role             @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  sessions  Session[]
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@unique([tenantId, userId])
+}
+
+model Session {
+  id               String     @id @default(uuid())
+  tenantId         String
+  userId           String
+  membershipId     String
+  refreshTokenHash String     @unique
+  userAgent        String?
+  ipAddress        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  tenant           Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user             User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  membership       Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  @@index([userId, tenantId])
+  @@index([membershipId])
+}
+
+model AuditEvent {
+  id           String   @id @default(uuid())
+  tenantId     String?
+  actorUserId  String?
+  action       String
+  resourceType String
+  resourceId   String?
+  requestId    String?
+  metadata     Json?
+  occurredAt   DateTime @default(now())
+  tenant       Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  actorUser    User?    @relation("AuditEventActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, occurredAt])
+  @@index([actorUserId, occurredAt])
+}
+
+model Customer {
+  id                    String                    @id @default(uuid())
+  tenantId              String
+  externalCustomerCode  String?
+  firstName             String
+  lastName              String
+  fullName              String
+  email                 String?
+  phone                 String?
+  alternatePhone        String?
+  dateOfBirth           DateTime?
+  gender                String?
+  status                CustomerStatus           @default(ACTIVE)
+  delinquencyBucket     String?
+  primaryBranch         String?
+  recoveryStage         String?
+  duplicateRiskScore    Int                      @default(0)
+  deletedAt             DateTime?
+  version               Int                      @default(1)
+  tenant                Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  kycRecord             KycRecord?
+  addresses             CustomerAddress[]
+  employments           CustomerEmployment[]
+  guarantors            CustomerGuarantor[]
+  references            CustomerReference[]
+  documents             CustomerDocument[]
+  communications        CustomerCommunication[]
+  recoveryHistory       CustomerRecoveryHistory[]
+  riskProfiles          CustomerRiskProfile[]
+  aiSummaries           CustomerAiSummary[]
+  timelineEvents        CustomerTimelineEvent[]
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  @@unique([tenantId, externalCustomerCode])
+  @@index([tenantId, fullName])
+  @@index([tenantId, email])
+  @@index([tenantId, phone])
+  @@index([tenantId, deletedAt])
+}
+
+model KycRecord {
+  id                String     @id @default(uuid())
+  tenantId          String
+  customerId        String     @unique
+  kycStatus         KycStatus  @default(PENDING)
+  documentType      String?
+  documentNumber    String?
+  verificationScore Int?
+  verifiedAt        DateTime?
+  verifiedBy        String?
+  deletedAt         DateTime?
+  version           Int        @default(1)
+  customer          Customer   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  @@index([tenantId, documentNumber])
+}
+
+model CustomerAddress {
+  id            String    @id @default(uuid())
+  tenantId      String
+  customerId    String
+  addressType   String
+  line1         String
+  line2         String?
+  city          String
+  state         String
+  postalCode    String
+  country       String    @default("India")
+  isPrimary     Boolean   @default(false)
+  deletedAt     DateTime?
+  version       Int       @default(1)
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([tenantId, customerId])
+}
+
+model CustomerEmployment {
+  id              String    @id @default(uuid())
+  tenantId        String
+  customerId      String
+  employerName    String
+  employmentType  String
+  designation     String?
+  monthlyIncome   Decimal?  @db.Decimal(12, 2)
+  workPhone       String?
+  yearsEmployed   Int?
+  deletedAt       DateTime?
+  version         Int       @default(1)
+  customer        Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([tenantId, customerId])
+}
+
+model CustomerGuarantor {
+  id             String    @id @default(uuid())
+  tenantId       String
+  customerId     String
+  fullName       String
+  relationType   String
+  phone          String?
+  email          String?
+  addressSummary String?
+  deletedAt      DateTime?
+  version        Int       @default(1)
+  customer       Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([tenantId, customerId])
+}
+
+model CustomerReference {
+  id             String    @id @default(uuid())
+  tenantId       String
+  customerId     String
+  fullName       String
+  relationType   String
+  phone          String?
+  email          String?
+  addressSummary String?
+  deletedAt      DateTime?
+  version        Int       @default(1)
+  customer       Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([tenantId, customerId])
+}
+
+model CustomerDocument {
+  id            String    @id @default(uuid())
+  tenantId      String
+  customerId    String
+  documentType  String
+  fileName      String
+  storageKey    String
+  uploadedBy    String?
+  deletedAt     DateTime?
+  version       Int       @default(1)
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([tenantId, customerId])
+}
+
+model CustomerCommunication {
+  id                 String    @id @default(uuid())
+  tenantId           String
+  customerId         String
+  communicationType  String
+  outcome            String
+  channel            String
+  agentName          String?
+  notes              String?
+  happenedAt         DateTime
+  deletedAt          DateTime?
+  version            Int       @default(1)
+  customer           Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([tenantId, customerId, happenedAt])
+}
+
+model CustomerRecoveryHistory {
+  id                  String    @id @default(uuid())
+  tenantId            String
+  customerId          String
+  actionType          String
+  outcome             String
+  amount              Decimal?  @db.Decimal(12, 2)
+  promiseDate         DateTime?
+  settlementPercent   Decimal?  @db.Decimal(5, 2)
+  notes               String?
+  happenedAt          DateTime
+  deletedAt           DateTime?
+  version             Int       @default(1)
+  customer            Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([tenantId, customerId, happenedAt])
+}
+
+model CustomerRiskProfile {
+  id                 String    @id @default(uuid())
+  tenantId           String
+  customerId         String
+  riskLevel          RiskLevel
+  score              Int
+  collectability     String?
+  fraudRisk          String?
+  willingnessToPay   String?
+  recommendation     String?
+  effectiveAt        DateTime  @default(now())
+  deletedAt          DateTime?
+  version            Int       @default(1)
+  customer           Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([tenantId, customerId, effectiveAt])
+}
+
+model CustomerAiSummary {
+  id               String    @id @default(uuid())
+  tenantId         String
+  customerId       String
+  summary          String
+  confidenceScore  Int
+  generatedAt      DateTime  @default(now())
+  modelName        String?
+  deletedAt        DateTime?
+  version          Int       @default(1)
+  customer         Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([tenantId, customerId, generatedAt])
+}
+
+model CustomerTimelineEvent {
+  id              String    @id @default(uuid())
+  tenantId        String
+  customerId      String
+  eventType       String
+  title           String
+  description     String?
+  sourceModule    String?
+  happenedAt      DateTime
+  deletedAt       DateTime?
+  version         Int       @default(1)
+  customer        Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([tenantId, customerId, happenedAt])
+}
+
+enum TenantStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum MembershipStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum CustomerStatus {
+  ACTIVE
+  WATCHLIST
+  CLOSED
+}
+
+enum KycStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}

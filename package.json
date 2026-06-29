@@ -1,0 +1,14 @@
+{
+  "name": "finbridge",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace @finbridge/api",
+    "dev:web": "npm run dev --workspace @finbridge/web",
+    "build": "npm run build --workspace @finbridge/api && npm run build --workspace @finbridge/web"
+  }
+}
