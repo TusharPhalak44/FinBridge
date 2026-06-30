@@ -23,6 +23,8 @@ import {
 } from "@mui/material";
 import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { EmptyState, ErrorState, LoadingState } from "../../../shared/components/DataState";
+import { isDemoModeEnabled } from "../../../shared/config/runtime";
 import { useCustomer, useCustomerDuplicates } from "../hooks/useCustomers";
 
 type DetailTab =
@@ -151,11 +153,32 @@ export function CustomerDetailPage() {
     }
   }, [customer, latestAiSummary, latestRisk, tab]);
 
+  if (customerQuery.isLoading) {
+    return (
+      <LoadingState
+        title="Loading customer"
+        description="FinBridge is loading the latest customer profile, recovery, and communication data."
+      />
+    );
+  }
+
+  if (customerQuery.isError) {
+    return (
+      <ErrorState
+        title="Customer detail is unavailable"
+        description="Live customer detail could not be loaded. Please retry after the customer service is available."
+        actionLabel="Retry"
+        onAction={() => void customerQuery.refetch()}
+      />
+    );
+  }
+
   if (!customer) {
     return (
-      <Typography variant="body1" color="text.secondary">
-        Loading customer...
-      </Typography>
+      <EmptyState
+        title="Customer not found"
+        description="FinBridge could not find a customer record for the current selection."
+      />
     );
   }
 
@@ -164,6 +187,10 @@ export function CustomerDetailPage() {
       <Button startIcon={<ArrowBackIcon />} onClick={() => navigate("/customers")} sx={{ alignSelf: "flex-start" }}>
         Back to Customers
       </Button>
+
+      {isDemoModeEnabled ? (
+        <Alert severity="info">`DEMO_MODE` is enabled, so the customer detail page is rendering centralized preview data.</Alert>
+      ) : null}
 
       <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}>
         <CardContent sx={{ p: 3 }}>
@@ -243,8 +270,10 @@ export function CustomerDetailPage() {
         </CardContent>
       </Card>
 
-      {customerQuery.isError ? (
-        <Alert severity="warning">Using fallback preview data because live customer detail is unavailable.</Alert>
+      {duplicateQuery.isError ? (
+        <Alert severity="warning">
+          Duplicate detection is currently unavailable. Customer detail remains available, but duplicate analysis could not be loaded.
+        </Alert>
       ) : null}
 
       {tabContent}
@@ -285,6 +314,16 @@ function SimpleListCard({
   items: Array<{ title: string; subtitle: string; meta: string }>;
   icon?: React.ReactNode;
 }) {
+  if (items.length === 0) {
+    return (
+      <SectionCard title={title}>
+        <Typography variant="body2" color="text.secondary">
+          No records are available in this section.
+        </Typography>
+      </SectionCard>
+    );
+  }
+
   return (
     <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}>
       <CardContent>

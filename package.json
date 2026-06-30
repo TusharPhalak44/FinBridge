@@ -1,14 +1,48 @@
 {
   "name": "finbridge",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Enterprise multi-tenant financial operations platform",
+  "author": "FinBridge Team",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/finbridge/finbridge.git"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
   "workspaces": [
-    "apps/api",
-    "apps/web"
+    "apps/*",
+    "packages/*",
+    "services/*"
   ],
   "scripts": {
+    "dev": "concurrently \"npm run dev:api\" \"npm run dev:web\"",
     "dev:api": "npm run dev --workspace @finbridge/api",
     "dev:web": "npm run dev --workspace @finbridge/web",
-    "build": "npm run build --workspace @finbridge/api && npm run build --workspace @finbridge/web"
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces",
+    "test:ci": "npm run test:ci --workspaces",
+    "lint": "npm run lint --workspaces",
+    "lint:fix": "npm run lint:fix --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md}\"",
+    "clean": "npm run clean --workspaces && rimraf node_modules",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:ci"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "concurrently": "^9.0.0",
+    "eslint": "^9.0.0",
+    "eslint-config-prettier": "^9.1.0",
+    "eslint-plugin-prettier": "^5.2.1",
+    "prettier": "^3.3.3",
+    "rimraf": "^6.0.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.10.0"
   }
 }

@@ -11,11 +11,29 @@ import type {
 } from "../transport/ai-assistant.schemas.js";
 import type {
   AiInsightResponse,
+  CustomerAiBundleResponse,
   GeneratedMessageResponse,
   SearchResultItem
 } from "../domain/ai-assistant.types.js";
 
 type CustomerContext = Awaited<ReturnType<CustomerRepository["getCustomerById"]>>;
+type CustomerRecord = NonNullable<CustomerContext>;
+
+interface RecoveryAnalysis {
+  score: number;
+  confidence: number;
+  signals: string[];
+  recommendedActions: string[];
+  summary: string;
+}
+
+interface DerivedCustomerContext {
+  customer: CustomerRecord;
+  latestRisk: CustomerRecord["riskProfiles"][number] | undefined;
+  latestCommunication: CustomerRecord["communications"][number] | undefined;
+  latestRecovery: CustomerRecord["recoveryHistory"][number] | undefined;
+  recoveryProbability: RecoveryAnalysis;
+}
 
 export class AiAssistantService {
   constructor(
@@ -26,7 +44,9 @@ export class AiAssistantService {
   getCapabilities() {
     return {
       capabilities: [
+        "customer_context_bundle",
         "summarize_customer",
+        "risk_assessment",
         "recovery_probability",
         "settlement_recommendation",
         "next_best_action",
@@ -43,50 +63,64 @@ export class AiAssistantService {
     };
   }
 
+  async getCustomerBundle(
+    customerId: string,
+    request: RequestContextRequest
+  ): Promise<CustomerAiBundleResponse> {
+    const context = await this.createCustomerContext(customerId, request);
+    const canGenerateMessages = this.hasPermission(request, "ai.assistant.generate");
+
+    return {
+      context: {
+        customerId: context.customer.id,
+        fullName: context.customer.fullName,
+        primaryBranch: context.customer.primaryBranch,
+        delinquencyBucket: context.customer.delinquencyBucket,
+        recoveryStage: context.customer.recoveryStage,
+        riskLevel: context.latestRisk?.riskLevel ?? "UNKNOWN",
+        latestCommunicationOutcome: context.latestCommunication?.outcome ?? null,
+        latestRecoveryOutcome: context.latestRecovery?.outcome ?? null
+      },
+      insights: {
+        summary: this.buildCustomerSummary(context),
+        risk: this.buildRiskAssessment(context),
+        recovery: this.buildRecoveryProbability(context),
+        nextAction: this.buildNextBestAction(context)
+      },
+      messages: {
+        email: canGenerateMessages
+          ? this.buildGeneratedMessage(context, { channel: "EMAIL", tone: "professional" })
+          : null,
+        whatsapp: canGenerateMessages
+          ? this.buildGeneratedMessage(context, { channel: "WHATSAPP", tone: "professional" })
+          : null
+      },
+      permissions: {
+        canGenerateMessages
+      }
+    };
+  }
+
   async summarizeCustomer(customerId: string, request: RequestContextRequest): Promise<AiInsightResponse> {
-    const customer = await this.requireCustomer(customerId, request);
-    const latestRisk = customer.riskProfiles[0];
-    const latestCommunication = customer.communications[0];
-    const latestRecovery = customer.recoveryHistory[0];
+    const context = await this.createCustomerContext(customerId, request);
+    return this.buildCustomerSummary(context);
+  }
 
-    const summary = [
-      `${customer.fullName} is currently in ${customer.delinquencyBucket ?? "an undefined"} bucket at ${customer.primaryBranch ?? "an unassigned branch"}.`,
-      `Risk is assessed as ${latestRisk?.riskLevel ?? "unknown"} with score ${latestRisk?.score ?? "N/A"}.`,
-      latestCommunication
-        ? `Latest communication via ${latestCommunication.channel} ended with ${latestCommunication.outcome}.`
-        : "No recent communication is available.",
-      latestRecovery
-        ? `Most recent recovery action was ${latestRecovery.actionType} with outcome ${latestRecovery.outcome}.`
-        : "No recovery action has been recorded yet."
-    ].join(" ");
-
-    return this.wrapInsight("summarize_customer", summary, 89, [
-      customer.delinquencyBucket ?? "BUCKET_UNKNOWN",
-      latestRisk?.riskLevel ?? "RISK_UNKNOWN",
-      latestCommunication?.outcome ?? "NO_COMMUNICATION"
-    ], [
-      "Review the latest communication before the next outreach.",
-      "Validate whether the current recovery stage still reflects the latest case state."
-    ]);
+  async riskAssessment(customerId: string, request: RequestContextRequest): Promise<AiInsightResponse> {
+    const context = await this.createCustomerContext(customerId, request);
+    return this.buildRiskAssessment(context);
   }
 
   async recoveryProbability(customerId: string, request: RequestContextRequest): Promise<AiInsightResponse> {
-    const customer = await this.requireCustomer(customerId, request);
-    const result = this.calculateRecoveryProbability(customer);
-
-    return this.wrapInsight(
-      "recovery_probability",
-      `Predicted recovery probability is ${result.score}% for ${customer.fullName}. ${result.summary}`,
-      result.confidence,
-      result.signals,
-      result.recommendedActions
-    );
+    const context = await this.createCustomerContext(customerId, request);
+    return this.buildRecoveryProbability(context);
   }
 
   async settlementRecommendation(customerId: string, request: RequestContextRequest): Promise<AiInsightResponse> {
-    const customer = await this.requireCustomer(customerId, request);
+    const context = await this.createCustomerContext(customerId, request);
+    const { customer, latestRisk } = context;
     const bucket = customer.delinquencyBucket ?? "UNKNOWN";
-    const risk = customer.riskProfiles[0]?.riskLevel ?? "MEDIUM";
+    const risk = latestRisk?.riskLevel ?? "MEDIUM";
     const employment = customer.employments[0];
 
     let range = "5% - 10%";
@@ -117,26 +151,8 @@ export class AiAssistantService {
   }
 
   async nextBestAction(customerId: string, request: RequestContextRequest): Promise<AiInsightResponse> {
-    const customer = await this.requireCustomer(customerId, request);
-    const probability = this.calculateRecoveryProbability(customer);
-    const latestCommunication = customer.communications[0];
-
-    let action = "Initiate a structured recovery call";
-    if (probability.score >= 75) {
-      action = "Send a targeted WhatsApp reminder followed by same-day agent follow-up";
-    } else if (probability.score <= 40) {
-      action = "Escalate to supervisor review and consider settlement or legal path";
-    } else if (latestCommunication?.outcome?.toLowerCase().includes("ptp")) {
-      action = "Reconfirm promise-to-pay and monitor payment by due time";
-    }
-
-    return this.wrapInsight(
-      "next_best_action",
-      `Recommended next action for ${customer.fullName}: ${action}.`,
-      86,
-      probability.signals,
-      [action, "Record the action outcome in communication history."]
-    );
+    const context = await this.createCustomerContext(customerId, request);
+    return this.buildNextBestAction(context);
   }
 
   async generateMessage(
@@ -144,40 +160,15 @@ export class AiAssistantService {
     input: GenerateMessageInput,
     request: RequestContextRequest
   ): Promise<GeneratedMessageResponse> {
-    const customer = await this.requireCustomer(customerId, request);
-    const nextAction = await this.nextBestAction(customerId, request);
-    const firstName = customer.firstName;
-
-    const channelLabels = {
-      WHATSAPP: "WhatsApp",
-      EMAIL: "Email",
-      SMS: "SMS"
-    } as const;
-
-    const body = `Hello ${firstName}, this is FinBridge regarding your account follow-up. ${nextAction.summary.replace(`Recommended next action for ${customer.fullName}: `, "")} Please connect with our team today to avoid further escalation.`;
-    const response: GeneratedMessageResponse = {
-      capability: `generate_${input.channel.toLowerCase()}`,
-      channel: input.channel,
-      summary: `${channelLabels[input.channel]} message generated for ${customer.fullName}.`,
-      confidenceScore: 88,
-      signals: [customer.delinquencyBucket ?? "BUCKET_UNKNOWN", input.tone.toUpperCase()],
-      recommendedActions: ["Review message tone before sending.", "Log outbound communication after delivery."],
-      generatedAt: new Date().toISOString(),
-      message: body,
-      ...(input.channel === "EMAIL"
-        ? {
-            subject: `Important update on your FinBridge account`
-          }
-        : {})
-    };
-
-    return response;
+    const context = await this.createCustomerContext(customerId, request);
+    return this.buildGeneratedMessage(context, input);
   }
 
   async managerRecommendation(customerId: string, request: RequestContextRequest): Promise<AiInsightResponse> {
-    const customer = await this.requireCustomer(customerId, request);
-    const probability = this.calculateRecoveryProbability(customer);
-    const riskLevel = customer.riskProfiles[0]?.riskLevel ?? "MEDIUM";
+    const context = await this.createCustomerContext(customerId, request);
+    const { customer, recoveryProbability, latestRisk } = context;
+    const probability = recoveryProbability;
+    const riskLevel = latestRisk?.riskLevel ?? "MEDIUM";
 
     const summary =
       probability.score < 45
@@ -193,9 +184,9 @@ export class AiAssistantService {
   }
 
   async predictPtpSuccess(customerId: string, request: RequestContextRequest): Promise<AiInsightResponse> {
-    const customer = await this.requireCustomer(customerId, request);
-    const probability = this.calculateRecoveryProbability(customer);
-    const latestCommunication = customer.communications[0];
+    const context = await this.createCustomerContext(customerId, request);
+    const { customer, recoveryProbability, latestCommunication } = context;
+    const probability = recoveryProbability;
 
     let ptpScore = probability.score;
     if (latestCommunication?.outcome?.toLowerCase().includes("ptp")) {
@@ -335,6 +326,9 @@ export class AiAssistantService {
       if (message.includes("summary")) {
         return this.summarizeCustomer(input.customerId, request);
       }
+      if (message.includes("risk")) {
+        return this.riskAssessment(input.customerId, request);
+      }
       if (message.includes("settlement")) {
         return this.settlementRecommendation(input.customerId, request);
       }
@@ -374,7 +368,10 @@ export class AiAssistantService {
     );
   }
 
-  private async requireCustomer(customerId: string, request: RequestContextRequest) {
+  private async createCustomerContext(
+    customerId: string,
+    request: RequestContextRequest
+  ): Promise<DerivedCustomerContext> {
     const tenantId = this.requireTenant(request);
     const customer = await this.customerRepository.getCustomerById(tenantId, customerId);
 
@@ -391,7 +388,18 @@ export class AiAssistantService {
       requestId: request.requestId
     });
 
-    return customer;
+    const customerRecord = customer as CustomerRecord;
+    const latestRisk = customerRecord.riskProfiles[0];
+    const latestCommunication = customerRecord.communications[0];
+    const latestRecovery = customerRecord.recoveryHistory[0];
+
+    return {
+      customer: customerRecord,
+      latestRisk,
+      latestCommunication,
+      latestRecovery,
+      recoveryProbability: this.calculateRecoveryProbability(customerRecord)
+    };
   }
 
   private requireTenant(request: RequestContextRequest): string {
@@ -419,7 +427,139 @@ export class AiAssistantService {
     };
   }
 
-  private calculateRecoveryProbability(customer: NonNullable<CustomerContext>) {
+  private buildCustomerSummary(context: DerivedCustomerContext): AiInsightResponse {
+    const { customer, latestRisk, latestCommunication, latestRecovery } = context;
+    const summary = [
+      `${customer.fullName} is currently in ${customer.delinquencyBucket ?? "an undefined"} bucket at ${customer.primaryBranch ?? "an unassigned branch"}.`,
+      `Risk is assessed as ${latestRisk?.riskLevel ?? "unknown"} with score ${latestRisk?.score ?? "N/A"}.`,
+      latestCommunication
+        ? `Latest communication via ${latestCommunication.channel} ended with ${latestCommunication.outcome}.`
+        : "No recent communication is available.",
+      latestRecovery
+        ? `Most recent recovery action was ${latestRecovery.actionType} with outcome ${latestRecovery.outcome}.`
+        : "No recovery action has been recorded yet."
+    ].join(" ");
+
+    return this.wrapInsight("summarize_customer", summary, 89, [
+      customer.delinquencyBucket ?? "BUCKET_UNKNOWN",
+      latestRisk?.riskLevel ?? "RISK_UNKNOWN",
+      latestCommunication?.outcome ?? "NO_COMMUNICATION"
+    ], [
+      "Review the latest communication before the next outreach.",
+      "Validate whether the current recovery stage still reflects the latest case state."
+    ]);
+  }
+
+  private buildRiskAssessment(context: DerivedCustomerContext): AiInsightResponse {
+    const { customer, latestRisk, latestCommunication, latestRecovery } = context;
+    const riskLevel = latestRisk?.riskLevel ?? "UNKNOWN";
+    const riskScore = latestRisk?.score ?? "N/A";
+    const summaryParts = [
+      `${customer.fullName} is currently assessed as ${riskLevel} risk with score ${riskScore}.`,
+      `Delinquency sits in ${customer.delinquencyBucket ?? "an undefined"} bucket and recovery stage is ${customer.recoveryStage ?? "not yet assigned"}.`,
+      latestCommunication
+        ? `The latest contact outcome was ${latestCommunication.outcome}.`
+        : "No recent communication outcome is available.",
+      latestRecovery
+        ? `Most recent recovery outcome was ${latestRecovery.outcome}.`
+        : "No recovery outcome has been recorded yet."
+    ];
+
+    const recommendedActions =
+      riskLevel === "CRITICAL" || riskLevel === "HIGH"
+        ? [
+            "Prioritize supervisor visibility before the next outreach.",
+            "Validate whether current recovery treatment is still appropriate for the risk tier."
+          ]
+        : [
+            "Continue monitored agent execution with refreshed contact notes.",
+            "Review whether the current bucket and affordability data remain aligned."
+          ];
+
+    return this.wrapInsight(
+      "risk_assessment",
+      summaryParts.join(" "),
+      latestRisk?.score ? 87 : 78,
+      [
+        `RISK_${riskLevel}`,
+        customer.delinquencyBucket ?? "BUCKET_UNKNOWN",
+        latestCommunication?.outcome ?? "NO_COMMUNICATION"
+      ],
+      recommendedActions
+    );
+  }
+
+  private buildRecoveryProbability(context: DerivedCustomerContext): AiInsightResponse {
+    const { customer, recoveryProbability } = context;
+
+    return this.wrapInsight(
+      "recovery_probability",
+      `Predicted recovery probability is ${recoveryProbability.score}% for ${customer.fullName}. ${recoveryProbability.summary}`,
+      recoveryProbability.confidence,
+      recoveryProbability.signals,
+      recoveryProbability.recommendedActions
+    );
+  }
+
+  private buildNextBestAction(context: DerivedCustomerContext): AiInsightResponse {
+    const { customer, recoveryProbability, latestCommunication } = context;
+
+    let action = "Initiate a structured recovery call";
+    if (recoveryProbability.score >= 75) {
+      action = "Send a targeted WhatsApp reminder followed by same-day agent follow-up";
+    } else if (recoveryProbability.score <= 40) {
+      action = "Escalate to supervisor review and consider settlement or legal path";
+    } else if (latestCommunication?.outcome?.toLowerCase().includes("ptp")) {
+      action = "Reconfirm promise-to-pay and monitor payment by due time";
+    }
+
+    return this.wrapInsight(
+      "next_best_action",
+      `Recommended next action for ${customer.fullName}: ${action}.`,
+      86,
+      recoveryProbability.signals,
+      [action, "Record the action outcome in communication history."]
+    );
+  }
+
+  private buildGeneratedMessage(
+    context: DerivedCustomerContext,
+    input: GenerateMessageInput
+  ): GeneratedMessageResponse {
+    const { customer } = context;
+    const nextAction = this.buildNextBestAction(context);
+    const firstName = customer.firstName;
+
+    const channelLabels = {
+      WHATSAPP: "WhatsApp",
+      EMAIL: "Email",
+      SMS: "SMS"
+    } as const;
+
+    const body = `Hello ${firstName}, this is FinBridge regarding your account follow-up. ${nextAction.summary.replace(`Recommended next action for ${customer.fullName}: `, "")} Please connect with our team today to avoid further escalation.`;
+
+    return {
+      capability: `generate_${input.channel.toLowerCase()}`,
+      channel: input.channel,
+      summary: `${channelLabels[input.channel]} message generated for ${customer.fullName}.`,
+      confidenceScore: 88,
+      signals: [customer.delinquencyBucket ?? "BUCKET_UNKNOWN", input.tone.toUpperCase()],
+      recommendedActions: ["Review message tone before sending.", "Log outbound communication after delivery."],
+      generatedAt: new Date().toISOString(),
+      message: body,
+      ...(input.channel === "EMAIL"
+        ? {
+            subject: "Important update on your FinBridge account"
+          }
+        : {})
+    };
+  }
+
+  private hasPermission(request: RequestContextRequest, permission: string): boolean {
+    return request.auth?.permissions.includes(permission) ?? false;
+  }
+
+  private calculateRecoveryProbability(customer: CustomerRecord): RecoveryAnalysis {
     const latestRisk = customer.riskProfiles[0];
     const latestCommunication = customer.communications[0];
     const latestRecovery = customer.recoveryHistory[0];

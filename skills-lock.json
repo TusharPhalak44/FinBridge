@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "claude-api": {
+      "source": "anthropics/skills",
+      "sourceType": "github",
+      "skillPath": "skills/claude-api/SKILL.md",
+      "computedHash": "ea391922198a74a43db8419c7fbb9e09467f7ada135fdbf6b23906a244585b3d"
+    }
+  }
+}

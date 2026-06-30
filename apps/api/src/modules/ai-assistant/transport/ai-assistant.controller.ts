@@ -21,8 +21,18 @@ export class AiAssistantController {
     res.status(200).json(this.aiAssistantService.getCapabilities());
   };
 
+  customerBundle = async (req: RequestContextRequest, res: Response): Promise<void> => {
+    const result = await this.aiAssistantService.getCustomerBundle(this.getCustomerId(req), req);
+    res.status(200).json(result);
+  };
+
   summarizeCustomer = async (req: RequestContextRequest, res: Response): Promise<void> => {
     const result = await this.aiAssistantService.summarizeCustomer(this.getCustomerId(req), req);
+    res.status(200).json(result);
+  };
+
+  riskAssessment = async (req: RequestContextRequest, res: Response): Promise<void> => {
+    const result = await this.aiAssistantService.riskAssessment(this.getCustomerId(req), req);
     res.status(200).json(result);
   };
 

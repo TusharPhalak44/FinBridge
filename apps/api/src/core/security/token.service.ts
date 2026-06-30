@@ -1,18 +1,25 @@
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { env } from "../../config/env.js";
-import type { AuthContext } from "../http/request-context.js";
 
-export interface RefreshTokenPayload extends AuthContext {
+export interface SessionTokenContext {
+  userId: string;
+  tenantId: string;
+  membershipId: string;
+  sessionId: string;
+  sessionVersion: number;
+}
+
+export interface RefreshTokenPayload extends SessionTokenContext {
   tokenType: "refresh";
 }
 
-export interface AccessTokenPayload extends AuthContext {
+export interface AccessTokenPayload extends SessionTokenContext {
   tokenType: "access";
 }
 
 class TokenService {
-  issueAccessToken(context: AuthContext): string {
+  issueAccessToken(context: SessionTokenContext): string {
     const payload: AccessTokenPayload = {
       ...context,
       tokenType: "access"
@@ -23,7 +30,7 @@ class TokenService {
     });
   }
 
-  issueRefreshToken(context: AuthContext): string {
+  issueRefreshToken(context: SessionTokenContext): string {
     const payload: RefreshTokenPayload = {
       ...context,
       tokenType: "refresh"

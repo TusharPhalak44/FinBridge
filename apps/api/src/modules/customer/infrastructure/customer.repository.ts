@@ -49,49 +49,59 @@ function customerInclude() {
   };
 }
 
+function customerListInclude() {
+  return {
+    riskProfiles: {
+      where: { deletedAt: null },
+      orderBy: { effectiveAt: "desc" as const },
+      take: 1
+    },
+    aiSummaries: {
+      where: { deletedAt: null },
+      orderBy: { generatedAt: "desc" as const },
+      take: 1
+    }
+  };
+}
+
+type CustomerListItem = Prisma.CustomerGetPayload<{
+  include: ReturnType<typeof customerListInclude>;
+}>;
+
 export class CustomerRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async listCustomers(tenantId: string, filters: CustomerListQueryInput) {
-    return this.prisma.customer.findMany({
-      where: {
-        tenantId,
-        deletedAt: null,
-        ...(filters.search
-          ? {
-              OR: [
-                { fullName: { contains: filters.search, mode: "insensitive" } },
-                { phone: { contains: filters.search } },
-                { email: { contains: filters.search, mode: "insensitive" } },
-                { externalCustomerCode: { contains: filters.search, mode: "insensitive" } }
-              ]
-            }
-          : {}),
-        ...(filters.status ? { status: filters.status as never } : {}),
-        ...(filters.delinquencyBucket ? { delinquencyBucket: filters.delinquencyBucket } : {}),
-        ...(filters.riskLevel
-          ? {
-              riskProfiles: {
-                some: {
-                  deletedAt: null,
-                  riskLevel: filters.riskLevel as never
-                }
+  async listCustomers(tenantId: string, filters: CustomerListQueryInput): Promise<CustomerListItem[]> {
+    const where: Prisma.CustomerWhereInput = {
+      tenantId,
+      deletedAt: null,
+      ...(filters.search
+        ? {
+            OR: [
+              { fullName: { contains: filters.search } },
+              { phone: { contains: filters.search } },
+              { email: { contains: filters.search } },
+              { externalCustomerCode: { contains: filters.search } }
+            ]
+          }
+        : {}),
+      ...(filters.status ? { status: filters.status as never } : {}),
+      ...(filters.delinquencyBucket ? { delinquencyBucket: filters.delinquencyBucket } : {}),
+      ...(filters.riskLevel
+        ? {
+            riskProfiles: {
+              some: {
+                deletedAt: null,
+                riskLevel: filters.riskLevel as never
               }
             }
-          : {})
-      },
-      include: {
-        riskProfiles: {
-          where: { deletedAt: null },
-          orderBy: { effectiveAt: "desc" },
-          take: 1
-        },
-        aiSummaries: {
-          where: { deletedAt: null },
-          orderBy: { generatedAt: "desc" },
-          take: 1
-        }
-      },
+          }
+        : {})
+    };
+
+    return this.prisma.customer.findMany({
+      where,
+      include: customerListInclude(),
       orderBy: { updatedAt: "desc" }
     });
   }

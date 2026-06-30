@@ -22,6 +22,8 @@ import {
 } from "@mui/material";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { EmptyState, ErrorState, LoadingState } from "../../../shared/components/DataState";
+import { isDemoModeEnabled } from "../../../shared/config/runtime";
 import { useCustomerExport, useCustomers } from "../hooks/useCustomers";
 
 export function CustomersPage() {
@@ -43,8 +45,32 @@ export function CustomersPage() {
 
   const customersQuery = useCustomers(filters);
   const runExport = useCustomerExport(filters);
+  const [exportFeedback, setExportFeedback] = useState<{
+    severity: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
 
   const customers = customersQuery.data ?? [];
+
+  const handleExport = async () => {
+    try {
+      setIsExporting(true);
+      setExportFeedback(null);
+      const result = await runExport();
+      setExportFeedback({
+        severity: "success",
+        message: `Export prepared for ${result.rowCount} customers.`
+      });
+    } catch {
+      setExportFeedback({
+        severity: "error",
+        message: "Customer export is unavailable right now. Please try again."
+      });
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   return (
     <Stack spacing={3}>
@@ -69,10 +95,8 @@ export function CustomersPage() {
           <Button
             variant="outlined"
             startIcon={<DownloadIcon />}
-            onClick={async () => {
-              const result = await runExport();
-              window.alert(`Export prepared for ${result.rowCount} customers.`);
-            }}
+            onClick={() => void handleExport()}
+            disabled={isExporting}
           >
             Bulk Export
           </Button>
@@ -82,7 +106,30 @@ export function CustomersPage() {
         </Stack>
       </Stack>
 
-      <Grid container spacing={3}>
+      {isDemoModeEnabled ? (
+        <Alert severity="info">`DEMO_MODE` is enabled, so customer lists are rendered from centralized preview data.</Alert>
+      ) : null}
+
+      {exportFeedback ? <Alert severity={exportFeedback.severity}>{exportFeedback.message}</Alert> : null}
+
+      {customersQuery.isLoading ? (
+        <LoadingState
+          title="Loading customers"
+          description="FinBridge is loading the latest customer records for this tenant."
+        />
+      ) : null}
+
+      {!customersQuery.isLoading && customersQuery.isError ? (
+        <ErrorState
+          title="Customer list is unavailable"
+          description="Live customer records could not be loaded. Please retry after the customer service is available."
+          actionLabel="Retry"
+          onAction={() => void customersQuery.refetch()}
+        />
+      ) : null}
+
+      {!customersQuery.isLoading && !customersQuery.isError ? (
+        <Grid container spacing={3}>
         <Grid size={{ xs: 12, md: 3 }}>
           <MetricCard label="Total Customers" value={`${customers.length}`} helper="Filtered working set" />
         </Grid>
@@ -107,7 +154,8 @@ export function CustomersPage() {
             helper="Operationally enriched profiles"
           />
         </Grid>
-      </Grid>
+        </Grid>
+      ) : null}
 
       <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}>
         <CardContent sx={{ p: 3 }}>
@@ -161,67 +209,70 @@ export function CustomersPage() {
         </CardContent>
       </Card>
 
-      {customersQuery.isError ? (
-        <Alert severity="warning">
-          Live customer service is unavailable, so the UI is using enterprise preview data.
-        </Alert>
+      {!customersQuery.isLoading && !customersQuery.isError ? (
+        customers.length === 0 ? (
+          <EmptyState
+            title="No customers found"
+            description="No customers match the current filters. Adjust the search or filters to continue."
+          />
+        ) : (
+          <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}>
+            <CardContent sx={{ p: 0 }}>
+              <TableContainer>
+                <Table>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Customer</TableCell>
+                      <TableCell>Branch</TableCell>
+                      <TableCell>Bucket</TableCell>
+                      <TableCell>Risk</TableCell>
+                      <TableCell>AI Summary</TableCell>
+                      <TableCell>Status</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {customers.map((customer) => (
+                      <TableRow
+                        key={customer.id}
+                        hover
+                        sx={{ cursor: "pointer" }}
+                        onClick={() => navigate(`/customers/${customer.id}`)}
+                      >
+                        <TableCell>
+                          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                            {customer.fullName}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {customer.externalCustomerCode ?? customer.email ?? customer.phone}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>{customer.primaryBranch ?? "Unassigned"}</TableCell>
+                        <TableCell>{customer.delinquencyBucket ?? "-"}</TableCell>
+                        <TableCell>
+                          <Chip
+                            size="small"
+                            label={customer.riskProfiles[0]?.riskLevel ?? "Unknown"}
+                            color={mapRiskColor(customer.riskProfiles[0]?.riskLevel)}
+                            variant="outlined"
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Typography variant="body2">
+                            {customer.aiSummaries[0]?.summary ?? "No AI summary"}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>
+                          <Chip size="small" label={customer.status} />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </CardContent>
+          </Card>
+        )
       ) : null}
-
-      <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}>
-        <CardContent sx={{ p: 0 }}>
-          <TableContainer>
-            <Table>
-              <TableHead>
-                <TableRow>
-                  <TableCell>Customer</TableCell>
-                  <TableCell>Branch</TableCell>
-                  <TableCell>Bucket</TableCell>
-                  <TableCell>Risk</TableCell>
-                  <TableCell>AI Summary</TableCell>
-                  <TableCell>Status</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {customers.map((customer) => (
-                  <TableRow
-                    key={customer.id}
-                    hover
-                    sx={{ cursor: "pointer" }}
-                    onClick={() => navigate(`/customers/${customer.id}`)}
-                  >
-                    <TableCell>
-                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                        {customer.fullName}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {customer.externalCustomerCode ?? customer.email ?? customer.phone}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>{customer.primaryBranch ?? "Unassigned"}</TableCell>
-                    <TableCell>{customer.delinquencyBucket ?? "-"}</TableCell>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        label={customer.riskProfiles[0]?.riskLevel ?? "Unknown"}
-                        color={mapRiskColor(customer.riskProfiles[0]?.riskLevel)}
-                        variant="outlined"
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">
-                        {customer.aiSummaries[0]?.summary ?? "No AI summary"}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Chip size="small" label={customer.status} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </CardContent>
-      </Card>
     </Stack>
   );
 }

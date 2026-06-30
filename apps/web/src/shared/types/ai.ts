@@ -25,3 +25,31 @@ export interface AiSearchResult {
     matchReason: string;
   }>;
 }
+
+export interface CustomerAiContextSnapshot {
+  customerId: string;
+  fullName: string;
+  primaryBranch: string | null;
+  delinquencyBucket: string | null;
+  recoveryStage: string | null;
+  riskLevel: string;
+  latestCommunicationOutcome: string | null;
+  latestRecoveryOutcome: string | null;
+}
+
+export interface CustomerAiBundle {
+  context: CustomerAiContextSnapshot;
+  insights: {
+    summary: AiInsight;
+    risk: AiInsight;
+    recovery: AiInsight;
+    nextAction: AiInsight;
+  };
+  messages: {
+    email: GeneratedMessage | null;
+    whatsapp: GeneratedMessage | null;
+  };
+  permissions: {
+    canGenerateMessages: boolean;
+  };
+}

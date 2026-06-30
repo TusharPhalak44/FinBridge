@@ -35,18 +35,16 @@ export class AuthService {
       throw new AppError(403, "MEMBERSHIP_REQUIRED", "No active tenant membership was found");
     }
 
-    const authContext = {
+    const tokenContext = {
       userId: user.id,
       tenantId: membership.tenantId,
       membershipId: membership.id,
       sessionId: crypto.randomUUID(),
-      sessionVersion: 1,
-      role: membership.role,
-      permissions: membership.permissions
+      sessionVersion: 1
     };
 
-    const accessToken = tokenService.issueAccessToken(authContext);
-    const refreshToken = tokenService.issueRefreshToken(authContext);
+    const accessToken = tokenService.issueAccessToken(tokenContext);
+    const refreshToken = tokenService.issueRefreshToken(tokenContext);
     const refreshTokenHash = tokenService.hashRefreshToken(refreshToken);
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
@@ -54,7 +52,7 @@ export class AuthService {
       tenantId: membership.tenantId,
       userId: user.id,
       membershipId: membership.id,
-      sessionVersion: authContext.sessionVersion,
+      sessionVersion: tokenContext.sessionVersion,
       roleCodeSnapshot: membership.role,
       refreshTokenHash,
       userAgent: request.header("user-agent") ?? undefined,
@@ -102,18 +100,16 @@ export class AuthService {
       refreshTokenHash
     );
 
-    const nextContext = {
+    const nextTokenContext = {
       userId: sessionContext.user.id,
       tenantId: sessionContext.membership.tenantId,
       membershipId: sessionContext.membership.id,
       sessionId: sessionContext.sessionId,
-      sessionVersion: sessionContext.sessionVersion + 1,
-      role: sessionContext.membership.role,
-      permissions: sessionContext.membership.permissions
+      sessionVersion: sessionContext.sessionVersion + 1
     };
 
-    const accessToken = tokenService.issueAccessToken(nextContext);
-    const refreshToken = tokenService.issueRefreshToken(nextContext);
+    const accessToken = tokenService.issueAccessToken(nextTokenContext);
+    const refreshToken = tokenService.issueRefreshToken(nextTokenContext);
 
     await this.authRepository.rotateSession({
       sessionId: sessionContext.sessionId,

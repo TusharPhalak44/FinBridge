@@ -6,6 +6,7 @@ import PlaceIcon from "@mui/icons-material/Place";
 import PaymentsIcon from "@mui/icons-material/Payments";
 import PsychologyIcon from "@mui/icons-material/Psychology";
 import {
+  Alert,
   Box,
   Button,
   Chip,
@@ -24,124 +25,43 @@ import {
   RankedList,
   SparkBars
 } from "../components/DashboardPrimitives";
-
-const executiveKpis = [
-  { title: "Portfolio Outstanding", value: "$18.4M", delta: "+4.8%", trend: "up" as const, note: "vs last 7 days" },
-  { title: "Collected Today", value: "$412K", delta: "+9.2%", trend: "up" as const, note: "target attainment 86%" },
-  { title: "Recovery Rate", value: "68.4%", delta: "+2.1%", trend: "up" as const, note: "month to date" },
-  { title: "PTP Kept", value: "74.2%", delta: "-1.4%", trend: "down" as const, note: "daily execution" },
-  { title: "High Risk Accounts", value: "1,248", delta: "-3.7%", trend: "up" as const, note: "better than yesterday" },
-  { title: "Pending Approvals", value: "37", delta: "+6", trend: "down" as const, note: "needs manager attention" }
-];
-
-const funnelStages = [
-  { label: "Accounts Assigned", value: "12,480", width: "100%", color: "#12324A" },
-  { label: "Customers Contacted", value: "9,240", width: "82%", color: "#1B5678" },
-  { label: "PTP Secured", value: "4,860", width: "64%", color: "#1F7A8C" },
-  { label: "Settlements Offered", value: "2,180", width: "44%", color: "#4B97A3" },
-  { label: "Recovered", value: "$412K", width: "30%", color: "#6CB3A8" }
-];
-
-const branchPerformance = [
-  { label: "Mumbai Central", value: "92%", helper: "$121K collected", progress: 92, tone: "success" as const },
-  { label: "Delhi North", value: "86%", helper: "$98K collected", progress: 86, tone: "info" as const },
-  { label: "Bengaluru East", value: "79%", helper: "$81K collected", progress: 79, tone: "warning" as const },
-  { label: "Pune West", value: "73%", helper: "$64K collected", progress: 73, tone: "warning" as const }
-];
-
-const liveCallMetrics = [
-  { label: "Active Calls", value: "42", helper: "11 escalated cases" },
-  { label: "Answer Rate", value: "63%", helper: "rolling 30 min", progress: 63, tone: "info" as const },
-  { label: "Avg Talk Time", value: "6m 18s", helper: "healthy engagement" },
-  { label: "Queue Pressure", value: "Medium", helper: "8 customers waiting", progress: 58, tone: "warning" as const }
-];
-
-const bucketAnalytics = [
-  { label: "0-30 DPD", value: "31%", helper: "best recovery opportunity", progress: 31 },
-  { label: "31-60 DPD", value: "26%", helper: "stable contactability", progress: 26 },
-  { label: "61-90 DPD", value: "21%", helper: "watch settlement requests", progress: 21, tone: "warning" as const },
-  { label: "90+ DPD", value: "22%", helper: "high risk inventory", progress: 22, tone: "error" as const }
-];
-
-const riskDistribution = [
-  { label: "Low Risk", value: "24%", helper: "steady payment behavior", progress: 24, tone: "success" as const },
-  { label: "Medium Risk", value: "38%", helper: "needs follow-up discipline", progress: 38, tone: "info" as const },
-  { label: "High Risk", value: "27%", helper: "higher settlement demand", progress: 27, tone: "warning" as const },
-  { label: "Critical Risk", value: "11%", helper: "legal/watchlist candidates", progress: 11, tone: "error" as const }
-];
-
-const agents = [
-  { name: "Aisha Khan", value: "$48K", secondary: "82% recovery | 17 cases closed" },
-  { name: "Rohan Mehta", value: "$44K", secondary: "76% recovery | 14 PTP kept" },
-  { name: "Priya Nair", value: "$39K", secondary: "71% recovery | 29 follow-ups" },
-  { name: "Vikram Patel", value: "$35K", secondary: "69% recovery | 9 settlements" }
-];
-
-const aiInsights = [
-  {
-    title: "Settlement propensity increased in 61-90 DPD bucket",
-    subtitle: "AI recommends pushing guided settlement offers in Bengaluru East and Pune West.",
-    meta: "Confidence 91%"
-  },
-  {
-    title: "PTP slippage risk rising for weekend commitments",
-    subtitle: "Consider supervisor review for promises above $5K with no callback in 24h.",
-    meta: "Confidence 87%",
-    severity: "warning" as const
-  },
-  {
-    title: "Top agents outperforming after 11 AM campaigns",
-    subtitle: "Replicate call windows across Delhi North to improve contact rates.",
-    meta: "Confidence 84%"
-  }
-];
-
-const alerts = [
-  { title: "Branch target at risk", subtitle: "Pune West has missed hourly collection target for 3 consecutive slots.", meta: "5 min ago", severity: "warning" as const },
-  { title: "Approval backlog", subtitle: "7 high-value settlements are waiting for manager approval.", meta: "12 min ago", severity: "warning" as const },
-  { title: "Critical bucket growth", subtitle: "90+ DPD balance increased 3.4% since yesterday.", meta: "18 min ago", severity: "warning" as const }
-];
-
-const heatMapCells = [
-  { label: "Mumbai / 0-30", value: 82 },
-  { label: "Mumbai / 31-60", value: 71 },
-  { label: "Delhi / 61-90", value: 64 },
-  { label: "Delhi / 90+", value: 52 },
-  { label: "Bengaluru / 0-30", value: 61 },
-  { label: "Bengaluru / 31-60", value: 57 },
-  { label: "Pune / 61-90", value: 49 },
-  { label: "Pune / 90+", value: 43 }
-];
-
-const latestActivities = [
-  { title: "Settlement approved", subtitle: "Branch manager approved discount for case FB-29184.", meta: "2 min ago" },
-  { title: "Promise kept", subtitle: "Customer paid as committed in Delhi North.", meta: "7 min ago" },
-  { title: "Escalation opened", subtitle: "High-value account escalated to legal review.", meta: "11 min ago", severity: "warning" as const },
-  { title: "Campaign imported", subtitle: "Morning collections list synced from dialer.", meta: "15 min ago" }
-];
-
-const recentPayments = [
-  { title: "$12,400 received", subtitle: "FB-28391 | UPI | Mumbai Central", meta: "09:42 AM" },
-  { title: "$8,950 received", subtitle: "FB-28813 | NetBanking | Delhi North", meta: "09:30 AM" },
-  { title: "$5,200 received", subtitle: "FB-27944 | Card | Bengaluru East", meta: "09:18 AM" },
-  { title: "$4,100 received", subtitle: "FB-28777 | Cash Branch | Pune West", meta: "09:05 AM" }
-];
-
-const followUps = [
-  { title: "High-value callback", subtitle: "Call customer for restructured payment plan review.", meta: "10:30 AM" },
-  { title: "PTP confirmation", subtitle: "Confirm promised transfer before noon cutoff.", meta: "11:00 AM" },
-  { title: "Settlement reminder", subtitle: "Reminder for approved settlement expiring today.", meta: "01:15 PM" },
-  { title: "Risk review", subtitle: "Supervisor follow-up for repeated promise breaks.", meta: "03:00 PM" }
-];
-
-const approvals = [
-  { title: "Settlement discount 18%", subtitle: "Needs regional manager approval for FB-29184.", meta: "Priority High", severity: "warning" as const },
-  { title: "Write-off recommendation", subtitle: "Compliance review pending for legacy account.", meta: "Priority High", severity: "warning" as const },
-  { title: "Payment plan override", subtitle: "Agent requested 6-month structured plan exception.", meta: "Priority Medium" },
-  { title: "Branch target correction", subtitle: "Finance validation required for revised daily target.", meta: "Priority Medium" }
-];
+import { ErrorState, LoadingState, EmptyState } from "../../../shared/components/DataState";
+import { isDemoModeEnabled } from "../../../shared/config/runtime";
+import { useExecutiveDashboard } from "../hooks/useExecutiveDashboard";
 
 export function DashboardPage() {
+  const dashboardQuery = useExecutiveDashboard();
+  const data = dashboardQuery.data;
+
+  if (dashboardQuery.isLoading) {
+    return (
+      <LoadingState
+        title="Loading Executive Dashboard"
+        description="FinBridge is loading the latest collections, recovery, and branch performance data."
+      />
+    );
+  }
+
+  if (dashboardQuery.isError) {
+    return (
+      <ErrorState
+        title="Executive dashboard is unavailable"
+        description="Live executive metrics could not be loaded. Please retry after the dashboard API is available."
+        actionLabel="Retry"
+        onAction={() => void dashboardQuery.refetch()}
+      />
+    );
+  }
+
+  if (!data || data.executiveKpis.length === 0) {
+    return (
+      <EmptyState
+        title="No executive dashboard data"
+        description="FinBridge does not have executive dashboard data to display for the current tenant."
+      />
+    );
+  }
+
   return (
     <Stack spacing={3}>
       <Box>
@@ -171,8 +91,14 @@ export function DashboardPage() {
         </Stack>
       </Box>
 
+      {isDemoModeEnabled ? (
+        <Alert severity="info">
+          `DEMO_MODE` is enabled, so the executive dashboard is rendering centralized preview data.
+        </Alert>
+      ) : null}
+
       <Grid container spacing={3}>
-        {executiveKpis.map((item) => (
+        {data.executiveKpis.map((item) => (
           <Grid key={item.title} size={{ xs: 12, sm: 6, xl: 2 }}>
             <ExecutiveKpiCard {...item} />
           </Grid>
@@ -220,7 +146,7 @@ export function DashboardPage() {
 
         <Grid size={{ xs: 12, lg: 4 }}>
           <DashboardSectionCard title="Recovery Funnel" subtitle="Conversion from assignment to recovery">
-            <FunnelStages stages={funnelStages} />
+            <FunnelStages stages={data.funnelStages} />
           </DashboardSectionCard>
         </Grid>
 
@@ -240,19 +166,19 @@ export function DashboardPage() {
 
         <Grid size={{ xs: 12, lg: 5 }}>
           <DashboardSectionCard title="Branch Performance" subtitle="Target attainment by branch" chipLabel="4 Active Branches">
-            <MetricRows items={branchPerformance} />
+            <MetricRows items={data.branchPerformance} />
           </DashboardSectionCard>
         </Grid>
 
         <Grid size={{ xs: 12, lg: 4 }}>
           <DashboardSectionCard title="Agent Leaderboard" subtitle="Top collectors by realized value">
-            <RankedList items={agents} />
+            <RankedList items={data.agents} />
           </DashboardSectionCard>
         </Grid>
 
         <Grid size={{ xs: 12, lg: 4 }}>
           <DashboardSectionCard title="Live Calls" subtitle="Realtime dialer and queue pressure" chipLabel="42 Live" chipColor="info">
-            <MetricRows items={liveCallMetrics} />
+            <MetricRows items={data.liveCallMetrics} />
             <Stack direction="row" spacing={1} sx={{ mt: 3 }}>
               <Chip icon={<CallIcon />} label="Answered 63%" size="small" />
               <Chip label="Connect Rate 39%" size="small" />
@@ -262,31 +188,31 @@ export function DashboardPage() {
 
         <Grid size={{ xs: 12, lg: 4 }}>
           <DashboardSectionCard title="AI Insights" subtitle="Model-generated operating recommendations" chipLabel="3 Signals" chipColor="secondary">
-            <FeedList items={aiInsights} />
+            <FeedList items={data.aiInsights} />
           </DashboardSectionCard>
         </Grid>
 
         <Grid size={{ xs: 12, lg: 4 }}>
           <DashboardSectionCard title="Alerts" subtitle="Issues requiring leadership attention" chipLabel="High Priority" chipColor="warning">
-            <FeedList items={alerts} />
+            <FeedList items={data.alerts} />
           </DashboardSectionCard>
         </Grid>
 
         <Grid size={{ xs: 12, lg: 4 }}>
           <DashboardSectionCard title="Collection Heat Map" subtitle="Branch and delinquency intensity" chipLabel="Live View">
-            <HeatMapGrid cells={heatMapCells} />
+            <HeatMapGrid cells={data.heatMapCells} />
           </DashboardSectionCard>
         </Grid>
 
         <Grid size={{ xs: 12, lg: 4 }}>
           <DashboardSectionCard title="Bucket Analytics" subtitle="Collections inventory by delinquency">
-            <MetricRows items={bucketAnalytics} />
+            <MetricRows items={data.bucketAnalytics} />
           </DashboardSectionCard>
         </Grid>
 
         <Grid size={{ xs: 12, lg: 4 }}>
           <DashboardSectionCard title="Risk Distribution" subtitle="Portfolio concentration by risk band">
-            <MetricRows items={riskDistribution} />
+            <MetricRows items={data.riskDistribution} />
           </DashboardSectionCard>
         </Grid>
 
@@ -347,25 +273,25 @@ export function DashboardPage() {
 
         <Grid size={{ xs: 12, lg: 3 }}>
           <DashboardSectionCard title="Latest Activities" subtitle="Live operating activity">
-            <FeedList items={latestActivities} />
+            <FeedList items={data.latestActivities} />
           </DashboardSectionCard>
         </Grid>
 
         <Grid size={{ xs: 12, lg: 3 }}>
           <DashboardSectionCard title="Recent Payments" subtitle="Latest successful receipts">
-            <FeedList items={recentPayments} />
+            <FeedList items={data.recentPayments} />
           </DashboardSectionCard>
         </Grid>
 
         <Grid size={{ xs: 12, lg: 3 }}>
           <DashboardSectionCard title="Upcoming Follow Ups" subtitle="Next contact priorities">
-            <FeedList items={followUps} />
+            <FeedList items={data.followUps} />
           </DashboardSectionCard>
         </Grid>
 
         <Grid size={{ xs: 12, lg: 3 }}>
           <DashboardSectionCard title="Pending Approvals" subtitle="Items blocking recovery actions" chipLabel="37 Waiting" chipColor="warning">
-            <FeedList items={approvals} />
+            <FeedList items={data.approvals} />
           </DashboardSectionCard>
         </Grid>
       </Grid>

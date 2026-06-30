@@ -17,6 +17,8 @@ import {
 } from "@mui/material";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { EmptyState, ErrorState, LoadingState } from "../../../shared/components/DataState";
+import { isDemoModeEnabled } from "../../../shared/config/runtime";
 import { useAuth } from "../../auth/hooks/useAuth";
 import { useCustomers } from "../../customers/hooks/useCustomers";
 import type { AiInsight, AiSearchResult, GeneratedMessage } from "../../../shared/types/ai";
@@ -24,9 +26,8 @@ import {
   runAiSearch,
   runCallSummary,
   runChatAssistant,
-  runGeneratedMessage,
   runSentiment,
-  useCustomerAiInsights
+  useCustomerAiBundle
 } from "../hooks/useAiAssistant";
 
 export function AiAssistantPage() {
@@ -40,11 +41,14 @@ export function AiAssistantPage() {
   const initialCustomerId = searchParams.get("customerId") ?? customerOptions[0]?.id ?? "";
 
   const [selectedCustomerId, setSelectedCustomerId] = useState(initialCustomerId);
-  const [generatedMessage, setGeneratedMessage] = useState<GeneratedMessage | null>(null);
   const [callSummary, setCallSummary] = useState<AiInsight | null>(null);
+  const [callSummaryError, setCallSummaryError] = useState<string | null>(null);
   const [sentiment, setSentiment] = useState<AiInsight | null>(null);
+  const [sentimentError, setSentimentError] = useState<string | null>(null);
   const [searchResult, setSearchResult] = useState<AiSearchResult | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [chatResult, setChatResult] = useState<AiInsight | null>(null);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [transcript, setTranscript] = useState(
     "Customer said the payment may be possible by Friday after salary credit. They asked for a reminder message and wanted to avoid escalation."
   );
@@ -70,14 +74,37 @@ export function AiAssistantPage() {
     [customerOptions, selectedCustomerId]
   );
 
-  const {
-    summaryQuery,
-    recoveryProbabilityQuery,
-    settlementQuery,
-    nextActionQuery,
-    managerRecommendationQuery,
-    ptpQuery
-  } = useCustomerAiInsights(selectedCustomerId);
+  const customerBundleQuery = useCustomerAiBundle(selectedCustomerId);
+  const customerBundle = customerBundleQuery.data;
+
+  if (customersQuery.isLoading) {
+    return (
+      <LoadingState
+        title="Loading AI Assistant"
+        description="FinBridge is loading customer context for the AI Assistant."
+      />
+    );
+  }
+
+  if (customersQuery.isError) {
+    return (
+      <ErrorState
+        title="AI Assistant is unavailable"
+        description="Customer context could not be loaded, so the AI Assistant cannot be initialized."
+        actionLabel="Retry"
+        onAction={() => void customersQuery.refetch()}
+      />
+    );
+  }
+
+  if (customerOptions.length === 0) {
+    return (
+      <EmptyState
+        title="No customer context available"
+        description="Create or import customer records before using the AI Assistant."
+      />
+    );
+  }
 
   return (
     <Stack spacing={3}>
@@ -121,9 +148,18 @@ export function AiAssistantPage() {
             </TextField>
             {selectedCustomer ? (
               <Stack direction="row" spacing={1} flexWrap="wrap">
-                <Chip size="small" label={selectedCustomer.primaryBranch ?? "No Branch"} />
-                <Chip size="small" label={selectedCustomer.delinquencyBucket ?? "No Bucket"} />
-                <Chip size="small" label={selectedCustomer.riskProfiles[0]?.riskLevel ?? "Unknown Risk"} />
+                <Chip
+                  size="small"
+                  label={customerBundle?.context.primaryBranch ?? selectedCustomer.primaryBranch ?? "No Branch"}
+                />
+                <Chip
+                  size="small"
+                  label={customerBundle?.context.delinquencyBucket ?? selectedCustomer.delinquencyBucket ?? "No Bucket"}
+                />
+                <Chip
+                  size="small"
+                  label={customerBundle?.context.riskLevel ?? selectedCustomer.riskProfiles[0]?.riskLevel ?? "Unknown Risk"}
+                />
                 <Button size="small" onClick={() => navigate(`/customers/${selectedCustomer.id}`)}>
                   Open Customer
                 </Button>
@@ -132,46 +168,70 @@ export function AiAssistantPage() {
           </Stack>
         </CardContent>
       </Card>
-
-      {!accessToken ? (
-        <Alert severity="warning">
-          The AI Assistant is running in preview mode because authenticated live permissions are not available.
+      {isDemoModeEnabled ? (
+        <Alert severity="info">
+          `DEMO_MODE` is enabled, so the AI Assistant is rendering centralized preview data when live services are unavailable.
         </Alert>
       ) : null}
 
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, xl: 4 }}>
-          <InsightCard title="Summarize Customer" insight={summaryQuery.data} loading={summaryQuery.isLoading} />
+          <InsightCard
+            title="Summary"
+            insight={customerBundle?.insights.summary}
+            loading={customerBundleQuery.isLoading}
+            error={customerBundleQuery.isError}
+          />
         </Grid>
         <Grid size={{ xs: 12, xl: 4 }}>
-          <InsightCard title="Recovery Probability" insight={recoveryProbabilityQuery.data} loading={recoveryProbabilityQuery.isLoading} />
+          <InsightCard
+            title="Risk"
+            insight={customerBundle?.insights.risk}
+            loading={customerBundleQuery.isLoading}
+            error={customerBundleQuery.isError}
+          />
         </Grid>
         <Grid size={{ xs: 12, xl: 4 }}>
-          <InsightCard title="Predict PTP Success" insight={ptpQuery.data} loading={ptpQuery.isLoading} />
+          <InsightCard
+            title="Recovery"
+            insight={customerBundle?.insights.recovery}
+            loading={customerBundleQuery.isLoading}
+            error={customerBundleQuery.isError}
+          />
         </Grid>
 
         <Grid size={{ xs: 12, xl: 4 }}>
-          <InsightCard title="Settlement Recommendation" insight={settlementQuery.data} loading={settlementQuery.isLoading} />
+          <InsightCard
+            title="Next Action"
+            insight={customerBundle?.insights.nextAction}
+            loading={customerBundleQuery.isLoading}
+            error={customerBundleQuery.isError}
+          />
         </Grid>
         <Grid size={{ xs: 12, xl: 4 }}>
-          <InsightCard title="Next Best Action" insight={nextActionQuery.data} loading={nextActionQuery.isLoading} />
+          <MessagePreviewCard
+            title="Email"
+            message={customerBundle?.messages.email ?? null}
+            loading={customerBundleQuery.isLoading}
+            error={customerBundleQuery.isError}
+            unavailableReason={
+              customerBundle && !customerBundle.permissions.canGenerateMessages
+                ? "You need AI generation permission to view drafted email content."
+                : null
+            }
+          />
         </Grid>
         <Grid size={{ xs: 12, xl: 4 }}>
-          <InsightCard title="Manager Recommendation" insight={managerRecommendationQuery.data} loading={managerRecommendationQuery.isLoading} />
-        </Grid>
-
-        <Grid size={{ xs: 12, lg: 6 }}>
-          <GeneratorCard
-            title="Generate Customer Message"
-            description="Generate WhatsApp, Email, or SMS copy based on customer context."
-            onGenerate={async (channel) => {
-              if (!selectedCustomerId) {
-                return;
-              }
-              const result = await runGeneratedMessage(accessToken, selectedCustomerId, channel);
-              setGeneratedMessage(result);
-            }}
-            generatedMessage={generatedMessage}
+          <MessagePreviewCard
+            title="WhatsApp"
+            message={customerBundle?.messages.whatsapp ?? null}
+            loading={customerBundleQuery.isLoading}
+            error={customerBundleQuery.isError}
+            unavailableReason={
+              customerBundle && !customerBundle.permissions.canGenerateMessages
+                ? "You need AI generation permission to view drafted WhatsApp content."
+                : null
+            }
           />
         </Grid>
 
@@ -182,10 +242,17 @@ export function AiAssistantPage() {
             value={transcript}
             onChange={setTranscript}
             onRun={async () => {
-              const result = await runCallSummary(accessToken, transcript);
-              setCallSummary(result);
+              try {
+                setCallSummaryError(null);
+                const result = await runCallSummary(accessToken, transcript);
+                setCallSummary(result);
+              } catch {
+                setCallSummaryError("Call summary could not be generated.");
+                setCallSummary(null);
+              }
             }}
             result={callSummary}
+            error={callSummaryError}
           />
         </Grid>
 
@@ -196,10 +263,17 @@ export function AiAssistantPage() {
             value={sentimentText}
             onChange={setSentimentText}
             onRun={async () => {
-              const result = await runSentiment(accessToken, sentimentText);
-              setSentiment(result);
+              try {
+                setSentimentError(null);
+                const result = await runSentiment(accessToken, sentimentText);
+                setSentiment(result);
+              } catch {
+                setSentimentError("Sentiment analysis could not be generated.");
+                setSentiment(null);
+              }
             }}
             result={sentiment}
+            error={sentimentError}
           />
         </Grid>
 
@@ -208,10 +282,17 @@ export function AiAssistantPage() {
             query={searchText}
             onChange={setSearchText}
             onRun={async () => {
-              const result = await runAiSearch(accessToken, searchText);
-              setSearchResult(result);
+              try {
+                setSearchError(null);
+                const result = await runAiSearch(accessToken, searchText);
+                setSearchResult(result);
+              } catch {
+                setSearchError("Natural language search is unavailable right now.");
+                setSearchResult(null);
+              }
             }}
             result={searchResult}
+            error={searchError}
           />
         </Grid>
 
@@ -220,10 +301,17 @@ export function AiAssistantPage() {
             query={chatText}
             onChange={setChatText}
             onRun={async () => {
-              const result = await runChatAssistant(accessToken, chatText, selectedCustomerId || undefined);
-              setChatResult(result);
+              try {
+                setChatError(null);
+                const result = await runChatAssistant(accessToken, chatText, selectedCustomerId || undefined);
+                setChatResult(result);
+              } catch {
+                setChatError("Chat Assistant is unavailable right now.");
+                setChatResult(null);
+              }
             }}
             result={chatResult}
+            error={chatError}
           />
         </Grid>
       </Grid>
@@ -234,11 +322,13 @@ export function AiAssistantPage() {
 function InsightCard({
   title,
   insight,
-  loading
+  loading,
+  error
 }: {
   title: string;
   insight?: AiInsight;
   loading: boolean;
+  error: boolean;
 }) {
   return (
     <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider", height: "100%" }}>
@@ -248,6 +338,10 @@ function InsightCard({
           <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
             Generating insight...
           </Typography>
+        ) : error ? (
+          <Alert severity="error" sx={{ mt: 2 }}>
+            This insight is unavailable right now.
+          </Alert>
         ) : insight ? (
           <Stack spacing={2} sx={{ mt: 2 }}>
             <Typography variant="body2">{insight.summary}</Typography>
@@ -268,51 +362,62 @@ function InsightCard({
               ))}
             </Box>
           </Stack>
-        ) : null}
+        ) : (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+            Select a customer to generate this insight.
+          </Typography>
+        )}
       </CardContent>
     </Card>
   );
 }
 
-function GeneratorCard({
+function MessagePreviewCard({
   title,
-  description,
-  onGenerate,
-  generatedMessage
+  message,
+  loading,
+  error,
+  unavailableReason
 }: {
   title: string;
-  description: string;
-  onGenerate: (channel: "WHATSAPP" | "EMAIL" | "SMS") => Promise<void>;
-  generatedMessage: GeneratedMessage | null;
+  message: GeneratedMessage | null;
+  loading: boolean;
+  error: boolean;
+  unavailableReason: string | null;
 }) {
   return (
     <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider", height: "100%" }}>
       <CardContent>
         <Typography variant="h6">{title}</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          {description}
-        </Typography>
-        <Stack direction="row" spacing={1.5} sx={{ mt: 2 }}>
-          <Button variant="outlined" onClick={() => void onGenerate("WHATSAPP")}>
-            WhatsApp
-          </Button>
-          <Button variant="outlined" onClick={() => void onGenerate("EMAIL")}>
-            Email
-          </Button>
-          <Button variant="outlined" onClick={() => void onGenerate("SMS")}>
-            SMS
-          </Button>
-        </Stack>
-        {generatedMessage ? (
+        {loading ? (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+            Drafting message from shared customer context...
+          </Typography>
+        ) : error ? (
+          <Alert severity="error" sx={{ mt: 2 }}>
+            This message draft is unavailable right now.
+          </Alert>
+        ) : unavailableReason ? (
+          <Alert severity="info" sx={{ mt: 2 }}>
+            {unavailableReason}
+          </Alert>
+        ) : message ? (
           <Box sx={{ mt: 3, p: 2, borderRadius: 2, bgcolor: "background.default" }}>
-            {generatedMessage.subject ? (
-              <Typography variant="subtitle2">Subject: {generatedMessage.subject}</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+              Confidence {message.confidenceScore}%
+            </Typography>
+            {message.subject ? (
+              <Typography variant="subtitle2">Subject: {message.subject}</Typography>
             ) : null}
-            <Typography variant="body2" sx={{ mt: generatedMessage.subject ? 1 : 0 }}>
-              {generatedMessage.message}
+            <Typography variant="body2" sx={{ mt: message.subject ? 1 : 0 }}>
+              {message.message}
             </Typography>
           </Box>
-        ) : null}
+        ) : (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+            Select a customer to generate this draft.
+          </Typography>
+        )}
       </CardContent>
     </Card>
   );
@@ -324,7 +429,8 @@ function TextAnalysisCard({
   value,
   onChange,
   onRun,
-  result
+  result,
+  error
 }: {
   title: string;
   buttonLabel: string;
@@ -332,6 +438,7 @@ function TextAnalysisCard({
   onChange: (value: string) => void;
   onRun: () => Promise<void>;
   result: AiInsight | null;
+  error: string | null;
 }) {
   return (
     <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider", height: "100%" }}>
@@ -348,6 +455,7 @@ function TextAnalysisCard({
         <Button variant="contained" sx={{ mt: 2 }} onClick={() => void onRun()}>
           {buttonLabel}
         </Button>
+        {error ? <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert> : null}
         {result ? (
           <Box sx={{ mt: 3 }}>
             <Typography variant="body2">{result.summary}</Typography>
@@ -365,12 +473,14 @@ function SearchCard({
   query,
   onChange,
   onRun,
-  result
+  result,
+  error
 }: {
   query: string;
   onChange: (value: string) => void;
   onRun: () => Promise<void>;
   result: AiSearchResult | null;
+  error: string | null;
 }) {
   return (
     <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider", height: "100%" }}>
@@ -389,6 +499,7 @@ function SearchCard({
         <Button variant="contained" sx={{ mt: 2 }} onClick={() => void onRun()}>
           Search
         </Button>
+        {error ? <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert> : null}
         {result ? (
           <Stack spacing={1.5} sx={{ mt: 3 }}>
             <Typography variant="caption" color="text.secondary">
@@ -418,12 +529,14 @@ function ChatAssistantCard({
   query,
   onChange,
   onRun,
-  result
+  result,
+  error
 }: {
   query: string;
   onChange: (value: string) => void;
   onRun: () => Promise<void>;
   result: AiInsight | null;
+  error: string | null;
 }) {
   return (
     <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}>
@@ -442,6 +555,7 @@ function ChatAssistantCard({
         <Button variant="contained" sx={{ mt: 2 }} onClick={() => void onRun()}>
           Send
         </Button>
+        {error ? <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert> : null}
         {result ? (
           <Box sx={{ mt: 3, p: 2, borderRadius: 2, bgcolor: "background.default" }}>
             <Typography variant="body2">{result.summary}</Typography>

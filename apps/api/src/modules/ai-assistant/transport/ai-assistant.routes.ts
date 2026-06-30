@@ -18,10 +18,20 @@ export function createAiAssistantRoutes(prisma: PrismaClient): Router {
   aiRouter.use(authMiddleware);
 
   aiRouter.get("/capabilities", requirePermission("ai.assistant.read"), controller.capabilities);
+  aiRouter.get(
+    "/customers/:customerId/context-bundle",
+    requirePermission("ai.assistant.read"),
+    controller.customerBundle
+  );
   aiRouter.post(
     "/customers/:customerId/summary",
     requirePermission("ai.assistant.read"),
     controller.summarizeCustomer
+  );
+  aiRouter.post(
+    "/customers/:customerId/risk-assessment",
+    requirePermission("ai.assistant.read"),
+    controller.riskAssessment
   );
   aiRouter.post(
     "/customers/:customerId/recovery-probability",

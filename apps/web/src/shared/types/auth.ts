@@ -28,6 +28,8 @@ export interface MeResponse {
   userId: string;
   tenantId: string;
   membershipId: string;
+  sessionId: string;
+  sessionVersion: number;
   role: string;
   permissions: string[];
 }

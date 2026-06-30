@@ -1,10 +1,26 @@
 import { apiClient } from "../../auth/api/authApi";
-import type { AiInsight, AiSearchResult, GeneratedMessage } from "../../../shared/types/ai";
+import type {
+  AiInsight,
+  AiSearchResult,
+  CustomerAiBundle,
+  GeneratedMessage
+} from "../../../shared/types/ai";
 
 function authHeaders(accessToken: string) {
   return {
     Authorization: `Bearer ${accessToken}`
   };
+}
+
+export async function getCustomerAiBundle(
+  accessToken: string,
+  customerId: string
+): Promise<CustomerAiBundle> {
+  const response = await apiClient.get<CustomerAiBundle>(
+    `/ai-assistant/customers/${customerId}/context-bundle`,
+    { headers: authHeaders(accessToken) }
+  );
+  return response.data;
 }
 
 export async function summarizeCustomer(accessToken: string, customerId: string): Promise<AiInsight> {
